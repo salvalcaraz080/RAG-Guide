@@ -1070,9 +1070,18 @@ the failure modes are named.
   - *Adopt by asymmetric error.* A missed type falls back to the previous behaviour (a plain absence);
     a spurious one tells the user something false ("your premise is wrong"). Weigh the **precision of
     what is served**, not recall — that is what carried adoption with one case at 2 of 5 runs.
-  - *A delegation to a document you index is a retrieval gap, not an answer.* Half the delegations
-    pointed at standards in the corpus that retrieval hadn't brought; resolving the target against the
-    corpus is deterministic and feeds reference traversal.
+  - *A delegation to a document you index has three readings, by where its target is.* **In the
+    context** → a generation failure: the model should answer from it (a prompt rule — "if the
+    referenced clause is among your sources, answer from it and cite it" — recovered the clearest
+    case). **Indexed, not injected** → a retrieval gap; resolving the target against the corpus is
+    deterministic and feeds reference traversal. **Out of corpus** → a true delegation. Serve the
+    first two as a reference **inside the corpus**, never as "another document": in a normative
+    corpus the delegation *is* normative content ("supplier selection: ECSS-Q-ST-20 clause 5.4.1
+    shall apply"), and calling it external is false.
+  - *Word an absence by what the system can verify.* At request time the system knows what it
+    **retrieved**, not what the corpus **contains**. "I could not find this in the passages retrieved
+    for this question" is always true; "not in the standards" was false for 4 of 20 gaps whose
+    material was in the corpus but never retrieved. Same rule for the refusal text and its badge.
   - *Typical false positive:* a sentence saying where a project **documents** something read as a
     normative delegation.
 - **Reading rules are the CAG inside the RAG.** What belongs fixed in the system prompt of a RAG over a
@@ -1328,7 +1337,30 @@ generation adds: **noise**, **asymmetry** and **degenerate strategies**.
   The rejections were diagnostic, not noise: template answers omitting items present in the cited
   verbatim, **retrieval misses served as corpus gaps**, delegation to a document that is indexed, and
   declared gaps contradicted by the answer itself. Use the **approval rate** as a measure for a
-  generation-quality pass, and the approved answers as reference answers.
+  generation-quality pass, and the approved answers as reference answers. *Exercised:* with a
+  preregistered bar (+3 on one run) and the deterministic metrics as guards, deterministic fixes plus
+  three prompt rules took it from 9/26 to 13/26 — adopted. When stored answers are keyed on the prompt
+  digest, a prompt change empties the showcase until re-review: the re-review is both the measurement
+  and the restock, so plan them as one step.
+- **Check a pattern detector's concordance with human review before you lean on it.** Deterministic
+  detectors per failure pattern (delegation to an indexed document, dangling lead-in quote, repeated
+  quote, gap whose material was in the corpus) caught every rejection attributed to them and fired on
+  no approved answer — they can measure a fix. A **lexical coverage** detector (how many items of a
+  cited list the answer covers) also caught every attributed rejection but fired on 7 of 9 approved
+  answers: which omission matters depends on the question, which is judgment. Use that kind as a
+  checklist for the reviewer, never as a gate.
+- **Refine what is *shown*, never what is *asserted* — and make it replayable over stored answers.** A
+  deterministic step after validation can complete a quote that ends on a lead-in with the **verbatim**
+  items that follow it in the same clause, hide a quote repeated by its own statement, or relabel a
+  delegation, without asking the model for anything. Keep composition a pure function of the stored
+  response (verified by recomposing old answers byte for byte) and every such fix is measured at
+  **zero generation cost**: three patterns went to 0 with citations, statuses and metrics unchanged.
+  Its limit: it can't complete what chunking left in another chunk.
+- **Citing more is not citing better.** A completeness rule ("when asked what a template must contain,
+  give all its items or say the list is partial") raised template recall by 0.15–0.17 and made **none**
+  of those answers fit to show: they moved from omitting to dumping the generic parts (purpose,
+  applicable documents) while still missing the substantive ones. Recall measured the rule; the review
+  measured the product.
 - **Reader feedback is a source of golden-set candidates, never an entry path.** Persist on the
   server **what was served** (the payload as serialized by the contract, looked up by a server-issued
   `response_id`), never a copy the client sends back. A top rating makes a *candidate*; entry is

@@ -76,7 +76,8 @@ que migrar, puerta de salida preregistrada, imágenes sin marcas ajenas.
 - **En producción, una respuesta de catálogo no se distingue de una en vivo**, con la etiqueta
   «Searching the standards and writing the answer…». **Observación del chat, abierta:** esa
   etiqueta afirma un trabajo que no se hace. Propuesta mínima que conserva la consistencia: una
-  etiqueta neutra para las dos («Preparing your answer…»). Pendiente de Salva.
+  etiqueta neutra para las dos («Preparing your answer…»). **Cerrado (2026-11-14): Salva decide
+  dejarlo como está; el matiz es menor.** El contrato sigue declarando `served_from`.
 
 ## 5. Abierto y deuda
 

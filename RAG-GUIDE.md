@@ -2369,10 +2369,176 @@ read the maturity field, don't adopt the whole pipeline at once.
     leaks someone else's data. Retrieval needs the same scoping.
 
 - **Least privilege lives in the credential, not in the code that "only reads".** *Measured:* the
-  request path only reads by convention, while its single database role is a superuser owning every
-  table, shared with ingestion and migrations. A read-only role for the request path (one migration, a
-  second URL) is the real restriction; the tool list is documentation. Cheap to check; check before
-  exposure.
+  request path read only by convention, while its single database role was a superuser owning every
+  table, shared with ingestion and migrations. The real restriction is a separate, non-superuser role
+  for the request path: `SELECT` on the corpus and exactly the writes it performs (an upsert needs
+  `UPDATE` as well as `INSERT`). It is applied **exactly, not cumulatively** (revoke all, then grant)
+  by the init step on every start, so it also reaches an existing volume, which init scripts that
+  only run on volume creation never do. New tables default to read-only. Verified by attempting
+  `DELETE`/`DROP`/`TRUNCATE` with the app credential. The tool list is documentation; the grant is
+  the control.
+
+---
+## Phase 6 — From running service to deployable, operable system
+
+"Production" is not a place; it is a set of promises the local setup never had to keep. **It starts
+the same on any machine, with no tribal knowledge. It survives a failing piece by degrading, not by
+collapsing. Someone who didn't write it can operate it. It is safe by default once it is reachable.**
+All four can be kept on a box under a desk and broken in the cloud. An LLM system adds a fifth
+promise, that **quality keeps being measured once it is live**, because it can degrade with
+everything green. That fifth promise is the LLMOps layer, not this phase.
+
+This phase makes the system *deployable* and *operable*. Exposing it publicly is a product
+decision that comes later. Do it after the monitoring and cost controls exist, or you operate
+blind.
+
+### Patterns & practices
+
+- **The public/private boundary is the first deployment decision, and underneath it is cost.** The
+  component that holds the LLM key is never reachable from outside. Anyone who finds it spends your
+  tokens, and talks to it below your access rules. Only the public face (frontend, or business
+  backend) is exposed. The LLM service and the datastores live on a private network. The boundary's
+  real job is to guarantee a **cost gate** (auth, rate limit) before any call that spends tokens; a
+  leaked key is just one instance. *Verify it by measurement, not by the diagram:* record every
+  origin the browser contacts (ECSS: 0 requests to the API, every request to the frontend's origin),
+  and bind every published port to loopback until exposure is decided. The same measurement caught
+  the UI framework's default telemetry sending usage data from the user's browser to third parties.
+
+- **A service cut is paid for by an axis, never by symmetry.** Every boundary costs, forever, a network
+  hop that can fail, a contract to keep in sync, two deployments and more failure surface. It
+  pays only along **language, independent scaling, rate of change, or a security boundary**.
+  Pieces that share language, data and change rhythm stay together, and a new service does not make
+  a slow process faster. *Worked case:* with everything in Python, the frontend/API cut is justified
+  by rate of change (UI sessions touched only the front, retrieval sessions only the back) and by the
+  security boundary. The API is also a product surface in its own right: the evaluation harnesses
+  consume it without the UI.
+
+- **The contract has three outcomes, not two, and a reference that is born in the client.**
+  Versioned path, typed payloads, typed errors (invalid input / dependency unavailable / provider
+  failed / deadline exceeded). Also **degraded success**: a 200 that is partial, answered by the
+  fallback, or carries declared gaps. In an LLM system degraded success is the most common
+  non-happy outcome, and a contract that only models success and error can't tell a complete
+  answer from a half one. Every response carries a request id **that the client generates**. The
+  server adopts it only if it is well-formed (a UUID), so no client text reaches the log. The
+  user sees it in every error message. A server-generated id leaves a connection failure, the case
+  where the user most needs a reference, with none.
+
+- **The timeout is an end-to-end budget, and library defaults are not a budget.** *Measured:* the
+  effective per-call timeout was **6,000 s** in the LLM router and 600 s in the embedding/moderation
+  SDKs, with no server-side limit at all. The client gave up at 120 s while the server could keep
+  paying for an answer nobody would receive. The shape that fixes it:
+  - **One deadline per request on the server.** It wraps everything after the guardrails. On
+    expiry it returns a typed 504 and cancels the in-flight model call, which closes the HTTP
+    request. The cancelled attempt's cost is logged as unknown, never 0.
+  - **A per-attempt timeout calibrated on measured attempt durations.** ECSS: 60 s against a p99 of
+    36.6 s over 603 attempts. The preregistered gate was p99 < 50 s with n ≥ 30.
+  - **No timeout retry on the same deployment.** A timed-out primary goes straight to the
+    fallback, which is a different provider.
+  - **A schema retry only starts if a full attempt still fits** in the remaining budget.
+  - **Explicit short timeouts on the cheap calls** (10 s for embeddings and moderation).
+  - **The client waits for the server's computed worst case plus a margin**: deadline +
+    pre-deadline bound (the guardrails) + 15 s, derived from the constants, never hand-written.
+
+  The server always cuts first, with a typed error, instead of the client giving up blind. This one
+  budget bounds every retry layer at once (router, SDK, schema retry; up to 12 provider calls in the
+  worst case) without deciding each layer separately.
+
+- **In a RAG, the populated vector store is derived data. Rebuild it; back up the primary data.** A
+  volume survives a redeploy; it does not make the store reproducible on another machine. Make
+  embeddings a versioned artifact. An **idempotent init step** then migrates and loads from it,
+  with zero provider calls. "Already loaded" means the stored fingerprint and row count match the
+  artifact, which is cheap to check. *Measured:* a clean machine reproduced the store row for row
+  (identical content hashes), in 42 s the first time and 4 s after that. Two consequences:
+  - **What needs a backup is the primary data** (user feedback, sessions), not the vectors.
+  - **The derived artifact itself must be stored somewhere fetchable**, such as a release asset
+    keyed by its fingerprint. A large artifact kept out of git leaves "any machine" meaning "any
+    machine with that folder copied".
+
+- **Liveness and readiness have different scopes, and neither calls the model.** Liveness says the
+  process answers and checks no dependency. If it checked the database, a database blip would
+  restart every instance at once. Readiness checks internal dependencies (database) with a short
+  timeout, and only removes the instance from traffic. A health check that called the LLM would cost
+  money on every beat and take the instance down whenever the provider hiccups.
+  - *Measured pitfall:* the async driver's connection errors (wrong password) are not wrapped by the
+    ORM's exception hierarchy. Readiness, and the request path, returned 500 instead of 503 until
+    the driver's base exception was caught.
+  - *Measured pitfall:* the old `/health` checked nothing, so an API with no database reported
+    healthy.
+
+- **Ship the production shape as the base file; development is the override.** Compose merges
+  volumes rather than replacing them, so a "production override" cannot remove development's code
+  mounts. With production in the base file and dev mounts plus reload in the auto-loaded override,
+  the everyday `up` stays dev and production needs no "remember to remove…" step. Pin the tool that
+  installs everything else; a floating `latest` there breaks "same image everywhere". Secrets enter
+  at run time. On one host, environment variables are acceptable. Beyond it, use mounted secrets or
+  a secrets manager, because variables leak through `inspect`, `/proc` and dumps.
+
+- **CI without real credentials proves the mock is complete.** The pipeline runs the contract
+  suite with fake keys and a network guard, and no secret exists in the CI platform. A test that
+  tried to reach a provider would fail twice over. Running the suite in that minimal environment
+  surfaced what local runs never showed. *Measured:* 3 failures with only the primary key present.
+  One was a fixture leaking a mocked response into the router across tests, which made the
+  network-guard test pass for the wrong reason. Testing the code and evaluating the model stay
+  separate products (Phase 5). The model never enters CI. A prompt change is a code change that a
+  mocked CI cannot see; gating it is an evaluation concern for the LLMOps layer.
+  - *Practical:* hosted-runner minutes are an account-wide pool. Run the expensive job (image
+    builds) only toward the main branch or on demand.
+
+- **A runbook is a checklist for panic, and an unexecuted runbook lies.** Each entry runs symptom →
+  what to look at (command) → probable cause → action → what to expect. It has no prose; it links
+  to the architecture doc for the why. **Execute every command at least once** before trusting it.
+  *Measured:* executing them surfaced two false instructions: a project-list command hides a
+  half-created project without `-a`, and `up --wait` reports a failed one-shot init as healthy. It
+  also surfaced the misclassified 500 above. The request reference is what joins the user's error
+  message to the server trace.
+
+- **The smoke test checks structure, not quality, and must not be answerable from a store.** It runs
+  by hand after a deploy, never in CI: liveness, readiness, then one real query. It asserts the
+  shape (status in the enum, ≥ 1 verified quote, no error-class degradation), never the content. In
+  any system with a response store or curated catalog, the smoke question **must not be servable
+  from it**: the script aborts if it is, and asserts the answer was served live with cost > 0.
+  Otherwise the smoke passes without the model ever being called.
+
+- **User documentation in a RAG declares what verification does *not* guarantee, and a test binds it
+  to the contract.** The highest-value user doc is not "how to use" but **how to read an answer**:
+  - what each status and gap means, including what it does *not* mean ("not found in the passages
+    retrieved" ≠ "the standards are silent");
+  - that a verified quote is verbatim, **not proof that it supports the sentence**, when the
+    validation is membership and literalness only;
+  - any domain limit the system cannot see. In ECSS that is project tailoring: whether a requirement
+    applies depends on the contract.
+
+  A contract test fails when a user-visible enum value (status, gap kind, quote verdict, degradation)
+  has no entry in the guide, so the guide cannot silently fall behind the contract. OpenAPI documents
+  the *shape*. The *semantics* go in each field's `description`, which travels in the same commit.
+
+### Decision points
+
+- **Synchronous vs. asynchronous calls to the LLM service.** *(not exercised here)*
+  - *Maturity:* synchronous until it hurts. Call and wait, with the end-to-end budget above.
+  - *Applicability condition:* answers take seconds, not minutes, and concurrency is low.
+  - *Trigger signal:* a request longer than the timeout of an intermediate proxy or load balancer
+    (often 60 s), or saturation under concurrent load. Then move to enqueue → job id → poll or
+    webhook, paying for a queue, a worker and job state.
+  - ECSS stays synchronous: median ~13 s, one user, async server.
+
+- **Where to deploy.** *(not exercised here)* Use the simplest tool that solves it. A container PaaS
+  covers a few layers plus their datastores. Managed containers from a cloud provider give more
+  control at more configuration cost. Kubernetes is justified by many services, large teams or
+  fine-grained scaling; for three services it is the microservices mistake again.
+  *Applicability condition:* the system is about to be reachable beyond a trusted environment, and
+  the cost gate, monitoring and exposure decision exist.
+
+- **In-memory state vs. platform replicas.** *(not exercised here)* A guard that refuses more than
+  one worker per process does not stop a platform from running two instances. Two replicas are two
+  session memories, and multi-turn breaks silently.
+  - *Applicability condition:* conversation state lives in process memory.
+  - *Trigger signal:* deploying to a platform that scales or restarts instances on its own, or
+    observed mid-use restarts.
+  - Either pin one replica or move sessions to a shared store; a relational database already in the
+    stack is enough, without adding a new service.
+
+---
 
 ## Cross-cutting method (applies to every phase)
 

@@ -2386,7 +2386,7 @@ the same on any machine, with no tribal knowledge. It survives a failing piece b
 collapsing. Someone who didn't write it can operate it. It is safe by default once it is reachable.**
 All four can be kept on a box under a desk and broken in the cloud. An LLM system adds a fifth
 promise, that **quality keeps being measured once it is live**, because it can degrade with
-everything green. That fifth promise is the LLMOps layer, not this phase.
+everything green. That fifth promise is the LLMOps layer (Phase 7), not this phase.
 
 This phase makes the system *deployable* and *operable*. Exposing it publicly is a product
 decision that comes later. Do it after the monitoring and cost controls exist, or you operate
@@ -2480,7 +2480,7 @@ blind.
   One was a fixture leaking a mocked response into the router across tests, which made the
   network-guard test pass for the wrong reason. Testing the code and evaluating the model stay
   separate products (Phase 5). The model never enters CI. A prompt change is a code change that a
-  mocked CI cannot see; gating it is an evaluation concern for the LLMOps layer.
+  mocked CI cannot see; gating it is an evaluation concern for the LLMOps layer (Phase 7).
   - *Practical:* hosted-runner minutes are an account-wide pool. Run the expensive job (image
     builds) only toward the main branch or on demand.
 
@@ -2537,6 +2537,159 @@ blind.
     observed mid-use restarts.
   - Either pin one replica or move sessions to a shared store; a relational database already in the
     stack is enough, without adding a new service.
+
+---
+
+## Phase 7 — Operating the live system (LLMOps)
+
+A deterministic system changes behaviour only when its code changes, and fails loudly. An LLM system
+breaks both halves: **it can change with no commit, and it degrades silently** (answers get worse,
+the bill grows, everything stays green). A smoke test says *alive*, not *good*. Four questions stay
+open after deployment: **is it good, is it still good, is it safe, what does it cost**. LLMOps is
+the discipline of answering them by measurement; it is not a tool you install.
+
+Start with safety, not accuracy. Accuracy metrics only look at cases where an answer was due; they
+cannot see "should not have answered".
+
+### Patterns & practices
+
+- **Know what can change without a commit.** With prompt, schema and retrieval config versioned,
+  most behaviour changes *are* in the diff. What isn't: **the model behind an alias**, and **the
+  fallback provider** taking over mid-traffic (watch the fallback rate as a first-order signal). Pin
+  each model to a provider snapshot. *Proving* a name is a snapshot needs a control: a provider
+  echoing the requested name proves nothing unless you've seen it resolve another alias to a dated
+  name (ECSS: both names turned out to be undated snapshots; a dated-name-only startup check would
+  have warned on the correct config forever, so the rule is *dated or on a verified list*). With an
+  undated snapshot the response repeats the name, so a provider-side change is invisible in
+  `model_used`; the KPIs and the evaluation gate are what catch it. A retired snapshot is a forced
+  output-identity change.
+
+- **The safety floor is code around the model, and abstention comes from evidence.** Input and output
+  guardrails are deterministic checks, not prompt wishes. Three paths under uncertainty: answer,
+  **abstain honestly** (say what is missing), escalate. Drive abstention from what retrieval brought
+  and what verification passed, **not from the model's self-reported confidence**, which is poorly
+  calibrated. An LLM judge is probabilistic, so it is not a guardrail in this sense: don't let it
+  block answers online; use it for sampled monitoring or offline evaluation.
+
+- **Measure abstention as part of quality, in its own set.** Keep it apart from the relevance golden
+  set (its cases have no relevant units, and they would break recall). Three strata, each with a
+  **mechanical rule on typed fields, never on text**:
+  - *out of domain* → the refusal status;
+  - *in domain, not in the corpus* → anything but `answered`; a partial answer must declare the gap;
+  - *false premise* → a "premise contradicted" gap backed by a verified quote.
+
+  In all three, `answered` never passes: that is the dangerous regression, and no accuracy metric
+  sees it. **Typed fields are the contract:** ECSS measured a run whose prose denied the premise
+  while its typed gap said "not found". A reader who reads only the gap block learns that the
+  nonexistent thing might exist (abstention 0.96 overall; the one miss was that). "Not in the
+  corpus" is a judgment like any other: verify it with a **blind** independent session that doesn't
+  know what is expected (ECSS: 7 of 7 confirmed, 27 of 27 quotes literal). A candidate question that
+  fails verification is dropped, never rewritten to fit.
+
+- **Regression is per case and per rate, against an accepted baseline.** A prompt is a global
+  instruction: fixing one case can break ten. Re-run the whole set and compare **paired per query**,
+  with the measured noise floor as margin (Phase 3.5). A case counts as regressed only when it
+  fails against a baseline where it was stable. Criteria on counts punish volume; use **rates**
+  (ECSS: "quotes outside their statement must go down" failed at an unchanged 4.1 % rate once there
+  were more quotes). Where the product has already chosen between KPIs, the gate encodes the choice:
+  what blocks (recall, correct abstention, any refusal served with citations), what is tolerated
+  (latency inside the deadline), what only informs (cost, precision within margin).
+
+- **Count hallucination before the guardrail.** An output guardrail that retires, reassigns or
+  repairs citations keeps the served answer clean, and hides that the model got worse. The KPI is
+  the pre-repair count: unverified quotes, retired refs, schema retries, answers flagged for review.
+
+- **No observability without a persistent per-request record.** Container logs are ephemeral. One
+  row per request (served, served from cache, or failed) with the trace, the pre-repair citation
+  counts, the model that answered, cost, stage timings, the **output identity** and the served
+  content. The same row monitors and reconstructs why an answer was given (traceability). Rules that
+  bit in ECSS:
+  - the write is degradable: after the response, bounded (2 s), never changes it;
+  - **its failure log must not carry the statement**, because the driver's message embeds the
+    parameters, that is, the question and the answer;
+  - content means retention: define it from the start, with a manual purge;
+  - the API only inserts. To read an aggregate it needs (today's spend), grant a **view** over the
+    sum, not the table.
+
+- **At low volume, a periodic report with N, not a live dashboard.** Group by output identity (a
+  number mixing two configurations means nothing), print N beside every percentile, and flag N < 20
+  as not significant. A handful of plain rules at the top: any fallback, any 5xx, pre-repair
+  hallucination above zero, spend over half the cap, an identity change, new negative ratings.
+
+- **Cost has two barriers, and a failed attempt costs too.** An in-system daily cap checked before
+  any provider call (the exact-match cache keeps serving), and the **provider console limit**, which
+  covers what the cap can't see: evaluation runs, a leaked key, a broken instrument. Give failed
+  attempts their cost, or a loop of invalid outputs spends without the cap seeing it. In-flight
+  requests can overshoot the cap by their own cost; accept it.
+
+- **The evaluation gate checks evidence; it doesn't produce it.** CI has no keys, no data and no
+  budget for a real pass. It recomputes the output identity from the code (prompt and schema digest,
+  output-affecting setting defaults; corpus fingerprint from the versioned golden set) and compares
+  it with the **last accepted evaluation**, naming each component that changed and the steps to
+  reopen it. **A recorded evaluation is not an accepted one:** acceptance is a written human
+  verdict, and an agent should not write it (ECSS: the coding agent's own classifier refused). CI
+  sees code defaults, not the deployed environment, so the service checks at startup that the
+  identity it serves is the accepted one, and the report flags requests served under any other.
+
+- **The golden set grows through failures.** If only "perfect" ratings feed it, the set grows where
+  the system already succeeds. Negative ratings are the valuable candidates; an independent
+  annotator writes the expected answer, never the user who complained.
+
+- **Free text from users is a delayed-injection channel.** A comment that never reaches the model
+  can still reach it later, through annotation or evaluation workspaces. Isolate it at the source
+  (its own file, a fixed "data, not instructions" header) and make every workspace generator
+  **refuse** input that carries it, in code.
+
+### Decision points
+
+- **Escalation to a human.** *(not exercised here)*
+  - *Applicability condition:* someone staffs the queue, and the user can't verify the answer.
+  - *Trigger signal:* the product serves non-experts, or its answers become formal compliance
+    evidence. ECSS: the engineer reads the cited clause before acting, so the human is already in
+    the loop.
+
+- **Tracing SaaS (LangSmith, Logfire…) vs. in-house stage timings.** *(not exercised here)*
+  - *Applicability condition:* traces cross processes (agents, separate services), or operators lack
+    log access.
+  - ECSS: one AI process on one host. Per-stage timings plus the request record already give the
+    breakdown, without a third party receiving the queries.
+
+- **Live dashboard and real-time alerts.** *(not exercised here)*
+  - *Trigger signal:* external users at a volume where a percentile is stable. Before that, alerts
+    are noise and teach people to ignore them; cost is the only instant barrier.
+
+- **A/B testing in production.** *(not exercised here)*
+  - *Applicability condition:* enough traffic for statistical power on a fraction of it.
+  - Until then, paired offline comparison on the golden set is the substitute.
+
+- **Model per sub-task.** *(not exercised here)* Send easy steps to a small model and keep the large
+  one where quality demands it.
+  - *Applicability condition:* there are LLM sub-tasks of different difficulty.
+  - ECSS generates with a small model, and routing, expansion and verification are deterministic, so
+    the open question runs the other way: whether a larger model would buy quality.
+
+- **Response cache.** An exact-match cache is safe only with a **validity key** over everything that
+  moves the output, and it never serves a stale answer silently (Phase 4). Semantic caching stays
+  contraindicated when every answer must be traceable to a verified source.
+
+- **Self-hosting the model.** *(not exercised here)* There are three sites: hosted API (default),
+  local (development), own GPU (vLLM/TGI). The reasons to self-host are privacy or compliance,
+  control, and cost at volume. Operating it shifts the cost crossover to the right.
+  - *Trigger signal:* a customer requiring that queries never leave their infrastructure
+    (contractual confidentiality, export control). At ~0.003 USD per answer, cost never triggers it.
+  - "Just change the base URL" holds for the transport only. Prompt and schema are tuned to one
+    model, so a swap is an output-identity change through the gate. A different embedding model
+    means re-embedding the corpus.
+
+- **Moderating user comments.** *(not exercised here)*
+  - *Trigger signal:* public exposure. Until then, isolation (above) covers the real risk.
+
+- **Regulation (EU AI Act).** Principles that hold: risk-based obligations, transparency about being
+  an AI and about limits, human oversight, traceability. Most of it is the same work that makes the
+  system safe and good. As amended by the Digital Omnibus (2026), the transparency obligations
+  (Art. 50) apply from 2 August 2026, and the high-risk regime is postponed to December 2027 /
+  August 2028. Check the specifics against the official source when you deploy; dates and
+  thresholds move.
 
 ---
 

@@ -104,3 +104,8 @@ SaaS, dashboard con alertas en tiempo real, moderación de comentarios.
   gestor de secretos, backup de `feedback` **y de `request_log`**, `data/processed/` como artefacto
   de release, y el art. 50 del Reglamento de IA (informar de que se habla con una IA; comprobar si
   aplica el marcado).
+- **Alertas por correo** (decidido al cierre, 27-11): se montan en el entorno de despliegue, no en
+  Windows. Inmediatas, como mucho una por tipo al día: tope diario alcanzado, respuesta del
+  fallback, identidad de salida no aceptada y una ráfaga de errores (≥ 3 en 10 min). Además, el
+  informe operativo cada semana y el día que tenga avisos. Todo sale de `request_log`, sin tocar la
+  API. Avisos de las consolas de los proveedores al 50 % y al 100 %, aparte.

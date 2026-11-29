@@ -17,7 +17,8 @@ máster.
 |---|---|---|
 | Instrucciones de Claude Chat | chat ✓ | `RAG-Guide/PROJECT-INSTRUCTIONS.md`. Salva las pega en el proyecto |
 | Brief 1 | CC | GitHub Issues desde el triaje, docs, higiene y clave (`S17-brief-1.md`) |
-| UAT `pending` | chat | Juzgar o marcar `spurious` las 26 UAT `pending` y las de S11/S12 sin registro |
+| UAT `pending` | chat ✓ → CC | Ya estaban juzgadas `ok` en los `.md`, pero sin transcribir. Brief 2 (`S17-brief-2.md`) |
+| Brief 3 | CC → Salva | `carry` de la aceptación y `rekey` del catálogo a la clave nueva (lista blanca); Project (`S17-brief-3.md`) |
 | Facturación de GitHub y límites de gasto en las consolas | Salva | Desbloquea el CI |
 | Tag `v1.0-master` en RAG-Guide | Salva | Antes de cualquier cambio en la Guide |
 

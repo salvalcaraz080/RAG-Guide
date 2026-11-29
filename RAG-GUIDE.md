@@ -2786,6 +2786,23 @@ way — mostly in the data layer, but they generalize.
   - *A preregistered success rule matches the evidence **and** the aspect.* A case passed 3/3 by citing
     the expected clause about a different part of the question.
 
+- **A live number lives in one place — decisions are not the only thing that drifts.** "One decision,
+  one home" held, yet a read-only audit still found every doc drift in *figures* copied into 3–5 files
+  (golden-set size, chunks over the window, the cost cap, branch state): each copy was right when
+  written, and only one was updated. Keep live figures — fingerprints, counts, defaults, caps, the
+  accepted key — in a single table, with the command that reproduces each, and have every other doc
+  point to it. A changelog is history and is exempt. *Trigger:* the same figure turns up with two values
+  in two docs.
+
+- **Carry an acceptance forward only through a closed allow-list.** When a component joins the output
+  identity without changing the evaluated output (here, the fallback model, which never wrote an
+  evaluated answer), re-running the evaluation is spend without signal, and so is re-reviewing the
+  approved answers — they would differ only by variance. But a generic "accept anyway" turns the gate
+  into a suggestion. The middle path: a named, closed set of carryable components; any other
+  difference refuses and names itself; the record keeps the original artefact and its digest, plus
+  `carried_from`; and the acceptance is still signed by a human. Re-key stored answers with the same
+  list, and only after the acceptance exists.
+
 - **One measured prompt iteration, then change the lever.** With small models an exact-format
   instruction outweighs a judgment rule, and prohibitions are obeyed in the letter ("not indexed" →
   "does not contain"). Allow one prompt rewrite with a before/after measurement; if it doesn't move

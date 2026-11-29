@@ -113,7 +113,8 @@ pasada real** por brief (el brief declara su coste), UAT por API y capturas del 
   coste y el porqué).
 - **Aceptación de una evaluación** (`accepted.json`): la escribe una persona. Ningún agente la
   escribe.
-- **Merge a `main`** al cerrar la sesión.
+- **Merge a `main`** al cerrar la sesión, siempre desde una **PR**: la abre el chat y Salva la
+  mergea en GitHub con «Create a merge commit», para conservar los SHA que citan los artefactos.
 - **Decisiones de producto**: alcance, usuarios, **exposición** (quién puede usar la URL) y
   proveedor de hosting cuando implica coste recurrente.
 - **Operaciones irreversibles**: borrar datos, la base o ramas; descongelar `corpus/`; reescribir
@@ -126,6 +127,13 @@ decide la siguiente acción.
 **Compromisos de proceso:**
 - Una corrección a un brief ya entregado va en un brief nuevo, o como remate en el siguiente.
 - Los juicios de UAT usan el vocabulario `ok | ko | partial | spurious | pending`.
+- El veredicto del chat se transcribe a `records.jsonl` en el commit de cierre de la sesión. No se
+  mergea una sesión con registros en `pending`.
+- **Cierre de sesión por PR.** CC hace push de la rama en cada brief. Cuando la sesión está
+  consolidada, el chat abre la PR a `main` por la API REST de GitHub (`gh api …/pulls`; GraphQL no
+  está disponible desde el chat). El cuerpo lleva el objetivo, los briefs con su commit, las issues
+  que cierra (`closes #n`), el coste real, la suite, el estado del gate y la ruta del consolidado.
+  Salva mergea cuando el CI de la PR sale en verde.
 
 ---
 

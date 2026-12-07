@@ -53,6 +53,10 @@ handbooks), frente a los 26 de hoy. 90 están en `.docx`, 81 en `.doc` y **31 so
 **Salida:** los 202 en la base; la evaluación aceptada sobre el corpus completo, sin regresión en el
 CORE; actualización incremental probada con una revisión real.
 
+**Estado (S18, 2026-12-07):** los puntos 1–3 están hechos, salvo E1-07: los 202 parsean y chunkean sin
+embeber; los 31 PDF entran sin OCR; hay ecuaciones, figuras y oráculo de cobertura contra el PDF. Los
+puntos 4–6 van en S19, junto con el re-embebido. Detalle en `sessions/S18 - Corpus completo/S18-consolidado.md`.
+
 ## F2 — Valor para ECSS como mantenedor (puntos 3 y 5)
 
 **Objetivo:** lo que hace que ECSS quiera la herramienta, no solo sus usuarios.

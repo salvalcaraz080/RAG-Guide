@@ -247,6 +247,30 @@ dominant failure mode of data pipelines, and they are invisible-by-construction 
 doesn't reconcile against a declared list. Everything else in this phase is this node applied to a
 different stage.
 
+*The same node one level down — absence inside a document that is present.* A document manifest
+reconciles **documents**; it is blind to content lost **inside** a document that parsed "fine". At
+scale (171 DOCX), every inline object fell through a text extractor that only read plain runs:
+1,467 native equations, 2,575 embedded OLE objects, 2,827 images, 2,472 text boxes, **all dropped,
+none counted**. Paragraph-level coverage counted those paragraphs as "extracted". Two instruments close
+it, and you need both:
+  - **Object-level accounting.** Every source object lands in exactly one bucket: `kept`, `dropped`
+    with a named reason, or `unclassified`. The target is `unclassified = 0`. This is the manifest idea
+    applied to objects.
+  - **An independent second rendering as the oracle.** Where the publisher ships the same text twice
+    (here, a PDF for all 202 documents), compare the citable text against it with word shingles in
+    both directions, after normalization. It found 130k words of gaps in 3.1M (4.2%), and **65% of
+    them were explained by no object anyone was counting** (numeric tables, bibliographies,
+    reordered cells). The accounting finds what you thought to count; the oracle finds the rest.
+    Calibrate its thresholds on a handful of known-good documents **before** running it on the
+    population.
+
+  *The consequence that makes this a root node:* the accepted end-to-end evaluation (recall 0.87)
+  passed while a live document served 180 equations as nothing, because no golden query depended on an
+  equation. **A quality gate only protects what it measures; coverage of the source is a separate
+  measurement, not a consequence of answer quality.** *Census the whole population before you fix the
+  parser's design.* The parser was designed on 26 of 202 documents. A zero-cost diagnostic pass over
+  all 202 (no embedding) is what showed which of its decisions were sample-shaped.
+
 ### Patterns & practices
 
 - **Verify the artifact, not the process that claims to have produced it.** The meta-node of the
@@ -267,6 +291,28 @@ different stage.
     is verified afterward (generation with a citation auditable against the corpus) or what is not a
     source of truth (offline diagnostics a human reviews) — it may not **be** the process that creates
     the source of truth.* Ingestion creates the source of truth → deterministic territory.
+
+- **Revision marks are content, not formatting — decide each one, don't inherit the library's
+  default.** Excluding deleted runs (`w:delText`) is the obvious part. Two less obvious leaks were
+  measured:
+  - **Moved text (`w:moveFrom`)** was served at its origin *and* its destination. In a CORE standard
+    that duplicated the "Expected output" of 21 requirements.
+  - **Editorial strikethrough** is not tracked deletion. In an adoption notice the struck text *is*
+    the content, because it states what is removed from the adopted standard. Dropping it loses that,
+    and keeping it plain presents deleted text as current.
+
+  The honest representation is an explicit marker (`[deleted: …]`): the words stay, and the reader
+  and the model see their status. *General node:* when the source encodes meaning in formatting, the
+  extractor must turn that meaning into text or into a marker. Neither silent outcome, dropping it or
+  flattening it, is correct.
+
+- **Inline objects: transcribe what is structured, mark what is not, never drop silently.** Native
+  equations are XML: converting them to LaTeX is cheap and checkable (12 sampled against the PDF; the
+  one divergence was the *source*, not the converter). Binary equation objects and figures can't become
+  citable text. They get a marker in the chunk (`[Figure: <caption> (<id>)]`), and the asset is
+  stored with its clause and caption, so the citation knows what the clause contains and a UI can show
+  it later. *Rejected:* describing figures with a vision model, because it is cost without verbatim,
+  citable text (*not exercised here*).
 
 - **Coverage is reconciliation against a declared manifest — two artifacts with opposite life
   cycles.** Keep the **declarative manifest** (what *should* be in the corpus: canonical document
@@ -384,6 +430,17 @@ different stage.
   instrument first when the result is large and uniform.)*
 
 ### Decision points
+
+- **PDF-only sources: text-layer extraction vs OCR.** *(exercised: 31 of 202 documents had no Word
+  source)* Measure before choosing: of 9,123 pages, **2** lacked a text layer, and every document
+  carried numbered clause titles in it. OCR would have bought nothing but cost and error. The working
+  design is a **second adapter into the same parsed representation**, so chunking, verification and
+  the graph never learn the format. Structure comes from the PDF outline when it is numbered, and from
+  numbered titles with a larger font when it isn't. Tables become text blocks with their fidelity
+  marked, with no cell reconstruction. Result: 96–100% shingle coverage, and 0 of 10 sampled clauses
+  with a wrong boundary. *Signal OCR is needed:* a material fraction of pages with no text layer, or a
+  text layer whose word order is scrambled. One handbook had the second problem in places, and lost
+  33 clause headings to it.
 
 - **Freeze vs. live corpus code.** Freezing the ingestion pipeline is legitimate as a **deferral with
   an exit condition** ("frozen until the project reaches the data-handling phase"), not a permanent
@@ -2710,6 +2767,22 @@ way — mostly in the data layer, but they generalize.
   and the gate's criterion are the same question. And for a membership predicate, no count can carry
   the guarantee at all: a count is blind to what the predicate *under*-matches, because it is taken
   with that same predicate — verify the complement with an independent, broader oracle instead.
+  - *Read the diagnostic's definitions, not its column names.* A repair brief was written because a
+    column `requirements_with_id` read as "requirements". 95 standards seemed to have none; they had
+    31k, just without a DOORS id. The executor stopped before touching code, which is the only thing
+    that saved the brief. Name every measure by exactly what it counts, and have the planner quote the
+    definition before building on a number.
+  - *A "must not get worse" guard on a proxy metric must declare its invariances up front.* A
+    shingle-coverage oracle used as a "no drop" guard fired four times in a row on non-losses. Each
+    time it was right to stop and wrong about the cause:
+    - removing a duplicate copy lowers a ratio;
+    - a marker the system inserts (`[deleted: …]`, `[Figure …]`) breaks the shingles around it;
+    - LaTeX never matches the PDF;
+    - a caption lives inside a marker that gets normalized away.
+
+    Write into the guard what the metric must ignore (system-inserted markup, duplicates, via distinct
+    sets) **before** the first run. Prefer **absolute floors** (≥ 95%), which only fired on real
+    measurement defects, over strict "no decrease" rules on a noisy proxy.
 
 - **A proposed fix names a mechanism; verify the mechanism is the cause before tuning it.** "Weight
   the fusion" was the obvious remedy for a hybrid that hurt generic queries, and it would have been

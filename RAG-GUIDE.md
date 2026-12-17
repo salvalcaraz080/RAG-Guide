@@ -267,7 +267,13 @@ it, and you need both:
   *The consequence that makes this a root node:* the accepted end-to-end evaluation (recall 0.87)
   passed while a live document served 180 equations as nothing, because no golden query depended on an
   equation. **A quality gate only protects what it measures; coverage of the source is a separate
-  measurement, not a consequence of answer quality.** *Census the whole population before you fix the
+  measurement, not a consequence of answer quality.** *It applies to the coverage gate too:* a floor
+  on aggregate coverage (≥ 80 % of the PDF in the chunks) passed a derating standard at 88 %, while
+  its 11 derating tables are images with no value in the text. The loss concentrates where engineers
+  ask. *And a verified quote proves literalness against your own text, not against the source:* a
+  parser that ignored Word's non-breaking hyphen (10,970 occurrences in 160 of 171 documents) turned
+  "-60 °C" into "60 °C" and "Table 6-1" into "Table 61", and the citation still came out `verified`.
+  Census inline **element types**, not only objects. *Census the whole population before you fix the
   parser's design.* The parser was designed on 26 of 202 documents. A zero-cost diagnostic pass over
   all 202 (no embedding) is what showed which of its decisions were sample-shaped.
 
@@ -562,7 +568,11 @@ only when the slice stops being enough.
   window — 272 of them tables that were never split — and 204 exceeded even the *estimated* window
   without being flagged. The cost surfaces downstream (silent truncation in any fixed-window model,
   e.g. a reranker). Since changing the counter moves every cut and forces re-chunk + re-embed, batch
-  it with the next corpus rebuild rather than patching it alone.
+  it with the next corpus rebuild rather than patching it alone. *Exercised (202 documents):* with
+  the real tokenizer counting the **embedded** text (header included), and tables cut **between rows**
+  with no overlap (each row keeps its per-cell labels, so it reads alone), chunks over 512 went from
+  3,655 to **14** — all requirements and glossary terms, which are never split — for +0.8 % tokens.
+  The vocabulary file ships in the repo with its hash checked, so builds and tests stay offline.
 
 *(Techniques excluded by prior nodes, restated at their point of use: chunking that rewrites the
 source — propositional/LLM decomposition, cluster chunking that loses the source location — is out
@@ -950,7 +960,12 @@ each later technique becomes a one-line experiment.
   frozen, new ones added where the table had holes), never by silent edits.
 - **The unit of relevance is the citable unit, binary, with a written criterion.** Judge clauses, not
   chunks (chunk ids die at the next re-chunk; clauses don't), dedupe by clause before computing
-  precision, and write the criterion in one sentence before annotating. A product decision hides in
+  precision, and write the criterion in one sentence before annotating. *Exercised:* a full re-chunk
+  of 202 documents (new tokenizer, table splitting, markers out) kept **1,203/1,203** judgment keys and
+  **683/683** evidence quotes, so neither a remap nor a structural chunk id was needed. A parser fix
+  that *restores* characters is different: 26 of 1,432 quotes stopped matching, and they are remapped
+  **mechanically** (locate the span ignoring only the restored character, copy the new text), never
+  re-judged. A product decision hides in
   it: "useful informative content counts; authority is metadata, not relevance" — then measure the
   authority slice (*normative recall*) from metadata instead of annotating it.
 - **Retriever-independent annotation + an incremental mode.** Pooling (annotate only what your
@@ -989,6 +1004,14 @@ each later technique becomes a one-line experiment.
   grouping, dedupe), not a raw search endpoint — and refuse to run against a corpus whose fingerprint
   differs from the golden set's. Mark run-to-run instability: query embeddings are not bit-for-bit
   deterministic.
+- **Growing the corpus: re-measure the old queries, then extend the set, before paying generation.**
+  Going from 26 to 202 documents (×5 chunks) with `top_k` fixed, the fear is dilution. Measured, the
+  core queries did not move: **R@k 0.348 → 0.346** once the new pairs were judged. A first reading with
+  pairs still unjudged said 0.339, so judge before concluding. Generation on the same queries:
+  recall 0.87 → 0.87, precision 0.85 → 0.81. Exact search p95 went 122 → 252 ms, with no index needed.
+  The set itself must follow the corpus: 22 new queries for the new domains (formula, table values,
+  figure, explanatory). The incremental rounds over the new corpus found 13 relevant in 296 unjudged
+  pairs (4 %): retriever noise, not missed coverage.
 - **Cheap mechanism checks before costly techniques.** Four minute-scale checks — what the channel
   actually returns for a named-unit query, how the query is tokenized on its way to the database,
   whether the ranking has IDF, how chunks are distributed per document — rewrote the next brief
@@ -1177,7 +1200,11 @@ the failure modes are named.
     cross the citable frontier. *Measured:* none observed with users who chain questions on one topic;
     **observed once** on a deliberate topic switch (a "what is the development plan" turn after a
     safety question did not retrieve the plan's template, which the corpus has). Signal registered;
-    condensation not yet built.
+    condensation not yet built. *Measured on a stratum of its own (3 three-turn conversations whose third
+    turn changes topic):* R@k **0.11** against 0.18 for same-topic multi-turn. In the worst case, 0 of 14
+    delivered clauses were on the new topic and the answer was a **false refusal** ("not in the
+    material"), safe in form and wrong in substance. The trigger is met. The next step is condensation
+    or topic-shift detection, measured with guards on both multi-turn strata.
 
 - **Reference traversal — follow explicit cross-references deterministically before anything
   smarter.**
@@ -2641,7 +2668,12 @@ cannot see "should not have answered".
   nonexistent thing might exist (abstention 0.96 overall; the one miss was that). "Not in the
   corpus" is a judgment like any other: verify it with a **blind** independent session that doesn't
   know what is expected (ECSS: 7 of 7 confirmed, 27 of 27 quotes literal). A candidate question that
-  fails verification is dropped, never rewritten to fit.
+  fails verification is dropped, never rewritten to fit. **The cases expire when the corpus grows:**
+  going from 26 to 202 documents, 3 of the 4 "not in the corpus" cases (tightening torque, liquid
+  engines, dose margin) had become answerable. Re-verify every case blind against the new corpus
+  before reusing the set. A false premise is only caught if the contradicting text reaches the
+  context: of three new misses, two were retrieval (the table with the value did not arrive) and one
+  was generation (the clause was there, and the gap was not typed).
 
 - **Regression is per case and per rate, against an accepted baseline.** A prompt is a global
   instruction: fixing one case can break ten. Re-run the whole set and compare **paired per query**,

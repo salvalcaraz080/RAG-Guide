@@ -53,11 +53,13 @@ handbooks), frente a los 26 de hoy. 90 están en `.docx`, 81 en `.doc` y **31 so
 **Salida:** los 202 en la base; la evaluación aceptada sobre el corpus completo, sin regresión en el
 CORE; actualización incremental probada con una revisión real.
 
-**Estado (S19, 2026-12-17):** los puntos 1, 2, 3 y 6 están cumplidos. Los 202 documentos están en la
-base y la pila los sirve. La evaluación sobre el corpus completo está aceptada, sin regresión en el
-CORE: recall 0,87 y precisión 0,81 en las consultas de v3, y 0,84 / 0,79 en las 51 de v4. Faltan el 4
-(versiones, #16) y el 5 (enlace a la fuente, #17), que van en S20. Detalle en
-`sessions/S19 - Corpus completo servido/S19-consolidado.md`.
+**Estado (S20, 2026-12-22): F1 cerrada.** Los seis puntos están cumplidos y los tres criterios de
+salida también. Una revisión real (Q-ST-80C Rev.1 → Rev.2) entra por `corpus.update`: solo se toca ese
+documento, no hay ninguna petición de embedding y la base queda igual a una reconstrucción. Cada cita
+enlaza a la página de su revisión en ecss.nl, con la página del PDF cuando se puede comprobar, y las
+figuras salen bajo la cita. Queda abierto que la calidad demostrada se concentra en software: la
+revisión a ciegas del catálogo rechazó 17 de 27 respuestas que la puerta aprobaba (#97). Detalle en
+`sessions/S20 - Versiones y fuente oficial/S20-consolidado.md`.
 
 ---
 

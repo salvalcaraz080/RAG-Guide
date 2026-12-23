@@ -184,6 +184,17 @@ fields, and above all how it carries its sources.
   - *Applicability condition:* driven by what your corpus structure **and source format** actually
     support, and by how precise a citation your users need to verify a claim. Don't promise a
     granularity your data can't back.
+  - *Page, exercised as display-only metadata:* when the source format has no pages (Word) but an
+    official PDF exists, a clause's page can be **verified**, not estimated: it is the single page,
+    after the table of contents, where the clause heading (number + title) appears. Show it only then.
+    A blind sample read on the page images: titled clauses 30/30 correct. Untitled requirements were
+    10/10 wrong: a repeated-header filter dropped their numbered lines, so the only match left was a
+    row of an annex table. A text check ("the number is on that page") would have passed all 10;
+    looking at the crop caught it. Coverage with headings: 26,150 of 28,666 citable clauses.
+  - *Link to the issuer's page for the cited revision, not to the file:* it is stable, shows the
+    licence terms, and keeps working when the issuer replaces the file. Add it after verification,
+    outside the prompt and the output schema, so the accepted evaluation and stored answers stay
+    valid.
 
 - **Structured output — force the model to return a typed shape, or accept free text?**
   *(implemented — the LLM as a typed function, not a text box)*
@@ -529,6 +540,19 @@ only when the slice stops being enough.
     the embedder's own key. A key over the whole record would fire a **spurious re-embed on an
     identity-only edit** — the same identity-vs-content conflation `embed≠cite` warns against, one level
     up.
+  - *Refinement (exercised when the corpus became updatable) — cache vectors by the content they embed,
+    and accept an update only if it equals a rebuild.* Key the vector cache by
+    `hash(embed_text) + model + dimensions`, never by chunk id (ids carry positional suffixes that a
+    revision shifts). Enforce **one text, one vector**: two chunks with the same embed-text found with
+    API vectors that differed by 6e-5 broke a tolerance-0 comparison until the cache became the single
+    source of vectors. The load must **reconcile by presence** per document (insert, update, *delete*);
+    an upsert alone never removes what a revision dropped. Acceptance test: apply a real revision
+    incrementally and compare with the served full build. Measured with ECSS-Q-ST-80C Rev.1 → Rev.2:
+    only that document touched (399 inserted, 105 updated, 339 deleted, 29 equal), **0 embedding
+    requests** (the cache already held both revisions), and a database equal to the full build with
+    tolerance 0. What remained expensive was time: re-parsing all 202 documents took 54 min, which is
+    acceptable at ECSS's publication rate. Check every input exists **before** the long stage: a missing
+    PDF text was found 46 min in.
 - **Reference-target addressing — resolve to native granularity by ID-component prefix.** A
   reference's target granularity is set by the *reference* (a clause, a whole section, a table), not
   chosen by you; make the citation ID **prefix-addressable by component** so "all of §5.2" is a
@@ -1003,7 +1027,11 @@ each later technique becomes a one-line experiment.
 - **Measure what reaches the model** — through the production context provider (history composition,
   grouping, dedupe), not a raw search endpoint — and refuse to run against a corpus whose fingerprint
   differs from the golden set's. Mark run-to-run instability: query embeddings are not bit-for-bit
-  deterministic.
+  deterministic. It changes how a guard is written: two runs of the **same** state differed on one of 51
+  queries (one clause at the edge of the budget), so "identical retrieval before and after" is
+  unreachable. Write the guard as *no query changes beyond the variation observed between runs of one
+  state*, and measure that variation first. *(Not exercised here: serving query embeddings from the
+  vector cache would remove the noise.)*
 - **Growing the corpus: re-measure the old queries, then extend the set, before paying generation.**
   Going from 26 to 202 documents (×5 chunks) with `top_k` fixed, the fear is dilution. Measured, the
   core queries did not move: **R@k 0.348 → 0.346** once the new pairs were judged. A first reading with
@@ -1012,6 +1040,15 @@ each later technique becomes a one-line experiment.
   The set itself must follow the corpus: 22 new queries for the new domains (formula, table values,
   figure, explanatory). The incremental rounds over the new corpus found 13 relevant in 296 unjudged
   pairs (4 %): retriever noise, not missed coverage.
+- **Updating one document: let the retrieval diff decide how much evaluation it owes.** A revision
+  changes the corpus fingerprint and invalidates the accepted evaluation. Before paying generation,
+  re-run retrieval only (cost ≈ 0) and count the queries whose delivered clauses change. Preregistered
+  rule: if a third or fewer change, re-evaluate only those; above that, run a full evaluation. Measured
+  on a real revision of a core standard (Q-ST-80C Rev.1 → Rev.2): **22 of 51** queries changed (22 of the
+  29 core, 0 of the 22 others), so it is a full evaluation. The hidden cost is annotation: **144 of 186**
+  judged clauses do not exist in the other revision because it renumbers. Judgments keyed by
+  (document, clause) survive re-chunking but **not renumbering**, and there is no mechanical remap.
+  A revision of a document outside the core touched no core query.
 - **Cheap mechanism checks before costly techniques.** Four minute-scale checks — what the channel
   actually returns for a named-unit query, how the query is tokenized on its way to the database,
   whether the ranking has IDF, how chunks are distributed per document — rewrote the next brief
@@ -2002,6 +2039,13 @@ on the provider seam (Phase 1) and the output contract (Phase 2).
     one curated artifact serves as showcase and as **reference answer** for generation evaluation
     (see *Measuring generation*). Only golden-set queries enter, because they already carry
     relevance judgments.
+  - *The human-equivalent review is the gate that matters, and it doubles as a quality measure.* All 27
+    candidates for a 202-document catalog passed the automatic gate (status, verbatim quotes, every
+    citation verified); a blind reviewer that saw only the answer and the cited verbatim rejected
+    **17 of 27**. Accepted: 6 of 13 in the core software domain, 4 of 14 in the new domains. Reasons:
+    content attributed to the wrong document, the core of the question declared as a gap, quotes
+    assembled badly, two concepts merged. The accepted metrics (recall 0.84, precision 0.79) do not see
+    any of these. It is the most direct measure of *verbatim is not support*.
 
 - **Semantic cache — match on *meaning* instead of string equality.** *(a real win for the right
   corpus; recorded as a full fork, since whether it ships is corpus-dependent. **Not taken here** —

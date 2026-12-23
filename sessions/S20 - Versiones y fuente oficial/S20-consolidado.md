@@ -96,3 +96,16 @@ Graduado en `RAG-GUIDE.md`:
 - medición de retrieval: qué evaluación debe una actualización (D1, renumeración);
 - catálogo: 17 de 27 rechazadas a ciegas;
 - granularidad de cita: página comprobada y enlace a la página de la revisión.
+
+## Feedback de Salva tras el cierre (2026-12-23)
+
+- **«Indexed standards» sigue centrada en software:** sobra «Software relevance» y hay que aportar la
+  metadata útil que ya tenemos. → issue nueva, F2.
+- **Prefiltro por área de conocimiento en el chat**, cuando la calidad fuera de software mejore. Puede
+  mejorar también el retrieval. → issue nueva, F2, `watch`, con gatillo en #97.
+Borradores en `S20-issues-feedback.md`; las abre CC.
+- **Aprobadas también:** redefinir CORE por área, detección semanal de publicaciones de ECSS y aviso cuando
+  se pregunta por una revisión no vigente (F2); consultar revisiones sustituidas (F4, `watch`).
+- **UAT de Salva en q33:** la tarjeta enseña la Table 4-3 partida en dos trozos sin nombre ni orden.
+  Afecta a casi todos los chunks de tabla (5.148 de 5.184 no llevan su número). → issue nueva, F2. Los cinco
+  borradores, en `S20-issues-feedback-2.md`.
